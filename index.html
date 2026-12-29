@@ -344,6 +344,9 @@ kbd{font-family:var(--mono);font-size:10.5px;color:var(--text);border:1px solid 
 }}</script>
 <script type="module">
 import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 const $=id=>document.getElementById(id);
 const rand=(a,b)=>a+Math.random()*(b-a), clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),
       lerp=(a,b,t)=>a+(b-a)*t, pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -1270,7 +1273,7 @@ function spawnZombie(type){
   hunch:rand(.22,.42),tilt:rand(-.24,.24),drag:Math.random()<.4?rand(.3,.6):1,
   speed:t.speed*rand(.9,1.1)*(G.mode==='daybreak'?1.1:1)};
  z.meshes=[];h.g.traverse(o=>{if(o.isMesh){o.userData.zombie=z;z.meshes.push(o)}});
- G.zombies.push(z);
+ G.zombies.push(z);attachZombieModel(z);
  blood.spawn(new THREE.Vector3(zx,.7,zz),0x5e6e4a,10,2.2,2.6,.55);
  smoke.spawn(new THREE.Vector3(zx,.4,zz),0x6a7076,5,1.2,1.1,.9);
  if(type==='boss'){G.boss=z;$('bossWrap').style.display='block';
@@ -1388,7 +1391,8 @@ function killZombie(z,headshot,source){
   pool.rotation.x=-Math.PI/2;pool.scale.y=rand(.55,.8);
   pool.position.set(z.pos.x,.06,z.pos.z);pool.receiveShadow=true;scene.add(pool);
   setTimeout(()=>scene.remove(pool),26000);}
- G.corpses.push({h:z.h,t:0,dir:Math.random()<.5?1:-1,scale:z.scale});
+ if(z.glb)playZombieAction(z,'Death',.08);
+ G.corpses.push({h:z.h,t:0,dir:Math.random()<.5?1:-1,scale:z.scale,z});
  if(G.corpses.length>14){const old=G.corpses.shift();scene.remove(old.h.g);}
  if(G.mode==='gungame')gungameKill(source);}
 function gungameKill(source){
@@ -1616,6 +1620,11 @@ function switchWeapon(i){
 
 /* ================= character animation ================= */
 function posePlayer(moving,running,dt){
+ if(P.mixer){P.mixer.update(dt);
+  const name=running?'Run':moving?'Walk':'Idle';
+  const a=P.actions[name];
+  if(a&&P.curAction!==a){a.reset().fadeIn(.16).play();
+   if(P.curAction)P.curAction.fadeOut(.16);P.curAction=a;}}
  const ph=G.walkPh,amt=moving?1:.06,s=Math.sin(ph)*amt;
  const air=!G.grounded;
  P.hipL.rotation.x=air?.55:s*.85;P.hipR.rotation.x=air?-.35:-s*.85;
@@ -1638,6 +1647,11 @@ function posePlayer(moving,running,dt){
   P.torso.rotation.y+=Math.sin(k*Math.PI)*.5;}
  if(G.reloading>0){P.shL.rotation.x=-.9;P.elL.rotation.x=-1.15;}}
 function poseZombie(z,moving,t){
+ if(z.glb&&z.mixer){z.mixer.update(1/60);
+  playZombieAction(z,z.atkAnim>.45?'Idle_Attack':moving?
+   (z.type==='runner'?'Run':'Walk'):'Idle');
+  if(z.curAction)z.curAction.timeScale=z.type==='runner'?1.25:.9;
+  return;}
  const h=z.h,ph=z.ph,amt=moving?1:.3,s=Math.sin(ph)*amt;
  h.hipL.rotation.x=s*.8;h.hipR.rotation.x=-s*.8*z.drag;
  h.kneeL.rotation.x=Math.max(0,-Math.cos(ph))*amt*.9+.12;
@@ -2219,9 +2233,9 @@ function frame(now){
     ring.position.copy(z.pos).setY(.16);scene.add(ring);
     setTimeout(()=>scene.remove(ring),430);}}}
  G.zombies=G.zombies.filter(z=>!z.dead);
- for(let i=G.corpses.length-1;i>=0;i--){const c=G.corpses[i];c.t+=dt;
+ for(let i=G.corpses.length-1;i>=0;i--){const c=G.corpses[i];c.t+=dt;if(c.z&&c.z.mixer)c.z.mixer.update(dt);
   const k=Math.min(1,c.t*2.6),ease=1-Math.pow(1-k,3);
-  c.h.g.rotation.x=-ease*Math.PI/2*c.dir;
+  if(!c.h.g.userData.glb)c.h.g.rotation.x=-ease*Math.PI/2*c.dir;
   c.h.g.position.y=Math.sin(ease*Math.PI)*.12-ease*.06;
   if(c.t>7)c.h.g.position.y-=dt*.35;               // sink away
   if(c.t>9){scene.remove(c.h.g);G.corpses.splice(i,1);}}
@@ -2272,6 +2286,99 @@ function renderFrame(){
  if(composer&&postState==='ready'&&QUALITY[selQuality].bloom)
   composer.render();
  else renderer.render(scene,camera);}
+
+
+/* ================= real licensed assets (see ASSETS.md) ================= */
+const ASSET={zombie:null,character:null};
+const gltfLoader=new GLTFLoader();
+function normalizeModel(obj,targetH){
+ const box=new THREE.Box3().setFromObject(obj),size=box.getSize(new THREE.Vector3());
+ const sc=targetH/Math.max(size.y,.001);obj.scale.setScalar(sc);
+ const b2=new THREE.Box3().setFromObject(obj);obj.position.y-=b2.min.y;return obj;}
+function loadGLB(url,cb){gltfLoader.load(url,g=>cb(g),undefined,e=>console.warn('asset failed',url,e));}
+/* HDRI environment lighting (Poly Haven, CC0) */
+new RGBELoader().load('assets/night.hdr',tex=>{
+ tex.mapping=THREE.EquirectangularReflectionMapping;
+ const pm=new THREE.PMREMGenerator(renderer);
+ scene.environment=pm.fromEquirectangular(tex).texture;tex.dispose();},
+ undefined,()=>{});
+/* real PBR asphalt (Poly Haven, CC0) on the ground */
+{const tl=new THREE.TextureLoader();
+ const setup=(t,srgb)=>{t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(46,46);
+  t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
+ const diff=setup(tl.load('assets/textures/asphalt_diff.jpg'),true);
+ const nor=setup(tl.load('assets/textures/asphalt_nor_gl.jpg'));
+ const rough=setup(tl.load('assets/textures/asphalt_rough.jpg'));
+ ground.material.map=diff;ground.material.normalMap=nor;
+ ground.material.roughnessMap=rough;ground.material.roughness=.38;
+ ground.material.metalness=.08;ground.material.envMapIntensity=1.15;
+ ground.material.needsUpdate=true;}
+function attachZombieModel(z){
+ if(!ASSET.zombie)return;
+ const clone=SkeletonUtils.clone(ASSET.zombie.scene);
+ clone.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;
+  o.material=o.material.clone();
+  if(z.type==='runner')o.material.color?.multiplyScalar(.85);
+  if(z.type==='spitter')o.material.color?.offsetHSL(.06,0,0);
+  if(z.type==='brute'||z.type==='boss')o.material.color?.multiplyScalar(.7);}});
+ normalizeModel(clone,1.82*z.scale);
+ z.h.g.children.forEach(c=>c.visible=false);
+ z.h.g.add(clone);z.h.g.userData.glb=true;z.glb=clone;
+ z.mixer=new THREE.AnimationMixer(clone);z.actions={};
+ for(const clip of ASSET.zombie.animations){
+  const name=clip.name.split('|').pop();
+  if(!z.actions[name])z.actions[name]=z.mixer.clipAction(clip);}
+ z.curAction=null;
+ z.meshes=[];clone.traverse(o=>{if(o.isMesh){o.userData.zombie=z;
+  o.userData.part=(o.name||'').toLowerCase().includes('head')?'head':'body';
+  z.meshes.push(o);}});}
+function playZombieAction(z,name,fade=.18){
+ const a=z.actions&&z.actions[name];if(!a||z.curAction===a)return;
+ a.reset().fadeIn(fade).play();
+ if(z.curAction)z.curAction.fadeOut(fade);
+ z.curAction=a;}
+loadGLB('assets/models/zombie.glb',g=>{ASSET.zombie=g;
+ for(const z of G.zombies)if(!z.dead)attachZombieModel(z);});
+loadGLB('assets/models/character.glb',g=>{
+ ASSET.character=g;const clone=SkeletonUtils.clone(g.scene);
+ clone.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;}});
+ normalizeModel(clone,1.78);clone.rotation.y=Math.PI;
+ P.g.traverse(o=>{if(o.isMesh)o.visible=false;});
+ for(const k in weaponModels)weaponModels[k].traverse(o=>{if(o.isMesh)o.visible=true;});
+ handGrenade.traverse(o=>{if(o.isMesh)o.visible=true;});
+ P.g.add(clone);P.glb=clone;P.mixer=new THREE.AnimationMixer(clone);P.actions={};
+ for(const clip of g.animations)if(!P.actions[clip.name])
+  P.actions[clip.name]=P.mixer.clipAction(clip);P.curAction=null;});
+/* real weapon models swapped into the existing weapon slots */
+for(const [kind,file,len] of [['pistol','pistol',.34],['shotgun','shotgun',.95],
+ ['rifle','assault',.95],['sniper','sniper',1.25]])
+ loadGLB('assets/models/'+file+'.glb',g=>{
+  const m=g.scene,box=new THREE.Box3().setFromObject(m),
+   size=box.getSize(new THREE.Vector3()),ctr=box.getCenter(new THREE.Vector3());
+  const longest=Math.max(size.x,size.y,size.z);
+  const wrap=new THREE.Group();m.position.sub(ctr);wrap.add(m);
+  if(size.x>=size.z)wrap.rotation.y=Math.PI/2;
+  wrap.scale.setScalar(len/longest);
+  wrap.traverse(o=>{if(o.isMesh)o.castShadow=true;});
+  const slot=weaponModels[kind];
+  [...slot.children].forEach(c=>{if(c!==slot.userData.tip)slot.remove(c);});
+  wrap.position.z=len/2-.08;slot.add(wrap);});
+/* real city props: buildings + cars (Quaternius/Kenney via Poly Pizza, CC0) */
+function placeProp(file,x,z,ry,targetH,collider=true){
+ loadGLB('assets/models/'+file+'.glb',g=>{
+  const m=g.scene;m.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+  normalizeModel(m,targetH);m.position.x=x;m.position.z=z;m.rotation.y=ry;
+  scene.add(m);
+  if(collider){const b=new THREE.Box3().setFromObject(m),
+   sz=b.getSize(new THREE.Vector3());
+   colliders.push({x,z,hw:sz.x/2,hd:sz.z/2,h:targetH});}});}
+placeProp('building-big',-58,-58,.4,26);placeProp('building-large',58,-62,-.3,22);
+placeProp('building-big',62,56,2.8,30);placeProp('building-large',-62,60,3.4,20);
+placeProp('building-large',0,-84,0,24);placeProp('building-big',-84,0,1.57,24);
+for(const [f,x,z,r] of [['pickup',-19,-12,.5],['suv',19,14,-.4],
+ ['pickup',12,-44,1.62],['suv',-14,44,1.5],['pickup',44,20,.1],
+ ['suv',-44,-20,3.0],['pickup',-38,38,.8],['suv',38,-38,-2.2]])
+ placeProp(f,x,z,r,1.9);
 
 /* ================= init ================= */
 buildModeList();buildQuality();setSfx(sfxOn);

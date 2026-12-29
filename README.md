@@ -49,3 +49,6 @@ npm start          # http://localhost:3000  (GET /api/health -> {ok:true})
 ```
 Deploy: Render free web service from this repo (`render.yaml` included).
 Note: free instances sleep when idle; first load can take ~a minute.
+
+## Assets
+Real CC0 models/textures/HDRI (Quaternius, Kenney, Poly Haven) in `assets/` — see ASSETS.md. No music; generated SFX only.
