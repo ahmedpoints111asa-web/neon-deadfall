@@ -33,8 +33,9 @@ sodium lamps carry a real point light, and bloom (High/Ultra only).
 Preferences and per-mode best scores persist in `localStorage`.
 
 ## Controls
-WASD move · SHIFT sprint · CLICK fire · SPACE melee · RIGHT-CLICK aim/zoom ·
-R reload · 1–4 weapons · G grenade · H heal · E pick up · I bag (usable
+WASD or arrow keys move · Q/E turn · SHIFT sprint · CLICK or hold F fire ·
+SPACE melee · RIGHT-CLICK aim/zoom · R reload · 1–4 weapons · G grenade ·
+H heal · T pick up (or walk over loot) · I bag (usable
 items) · N crouch · V jump · M mute · ESC/P pause. Touch: left stick,
 drag to look, FIRE/AIM/PICK/HEAL/JUMP buttons.
 
