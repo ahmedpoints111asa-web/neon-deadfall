@@ -1,0 +1,24 @@
+feature,area,priority,original,clone,notes
+HP health bar,HUD,must,yes,yes,observed HP 100
+ST stamina bar,HUD,must,yes,yes,observed ST 100; drains on sprint
+Status label,HUD,must,yes,yes,HEALTHY observed; ours adds BLEEDING/INFECTED
+Counters,HUD,must,yes,yes,two counters observed; ours score+kills+wave
+WASD move,controls,must,yes,yes,
+Shift run,controls,must,yes,yes,
+Click/Space attack,controls,must,yes,yes,space = melee swing in ours
+Right-click aim,controls,must,yes,yes,zoom + tighter spread
+R reload,controls,must,yes,yes,
+Weapons 1-4,combat,must,yes,yes,pistol/shotgun/rifle/sniper
+H heal,items,must,yes,yes,consumes medkit
+E use/pickup,items,must,yes,yes,loot drops
+I bag,items,must,yes,yes,overlay inventory
+N crouch,controls,must,yes,yes,slower + steadier aim
+Zombie waves,gameplay,should,unknown,yes,escalating waves (inferred genre)
+Zombie types,gameplay,should,unknown,yes,normal/fast/brute
+Boss every 5 waves,gameplay,could,unknown,yes,ours exceeds
+Combo scoring,gameplay,could,unknown,yes,ours exceeds
+Minimap,HUD,could,unknown,yes,ours exceeds
+Rain + neon city,graphics,could,unknown,yes,original art
+Touch controls,controls,could,unknown,yes,joystick + buttons
+Music,audio,skip,unknown,no,user explicitly: no music; SFX only with mute
+Original name/art/code,brand,skip,yes,no,clean-room: never copied

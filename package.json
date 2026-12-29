@@ -1,0 +1,1 @@
+{"description":"NEON DEADFALL — original 3D zombie survival in a rain-soaked neon city. No music, SFX only.","engines":{"node":">=18"},"main":"server.js","name":"neon-deadfall","scripts":{"start":"node server.js"},"version":"1.0.0"}
