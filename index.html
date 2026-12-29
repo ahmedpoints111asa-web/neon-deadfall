@@ -370,10 +370,10 @@ const MODES={
  daybreak:{name:'DAYBREAK',desc:'Dawn over a drowned city: grey light, lighter rain, and faster, larger, frailer waves. They come in numbers.'},
 };
 const QUALITY={
- low:{label:'LOW',pr:1,shadow:0,rain:450,lights:2,bloom:false,splash:0},
- medium:{label:'MEDIUM',pr:1.3,shadow:1024,rain:1100,lights:4,bloom:false,splash:1},
- high:{label:'HIGH',pr:1.6,shadow:2048,rain:2100,lights:7,bloom:true,splash:2},
- ultra:{label:'ULTRA',pr:2,shadow:2048,rain:3200,lights:11,bloom:true,splash:3},
+ low:{label:'LOW',pr:1,shadow:0,rain:450,lights:2,bloom:false,splash:0,fog:6,caustics:0},
+ medium:{label:'MEDIUM',pr:1.3,shadow:1024,rain:1100,lights:4,bloom:false,splash:1,fog:14,caustics:.22},
+ high:{label:'HIGH',pr:1.6,shadow:2048,rain:2100,lights:7,bloom:true,splash:2,fog:26,caustics:.5},
+ ultra:{label:'ULTRA',pr:2,shadow:2048,rain:3200,lights:11,bloom:true,splash:3,fog:26,caustics:.7},
 };
 let selMode='campaign', selQuality='high', sfxOn=true, sensitivity=1;
 try{const s=JSON.parse(localStorage.getItem('deadfall-prefs')||'{}');
@@ -1200,6 +1200,11 @@ function applyQuality(){
  for(const ps of particleSystems)
   ps.uniforms.uScale.value=innerHeight*Math.min(devicePixelRatio||1,q.pr)*.83;
  lampLights.forEach((L,i)=>L.visible=i<q.lights);wetMirror.visible=q.bloom;
+ if(typeof fogSprites!=='undefined')fogSprites.forEach((sp,i)=>sp.visible=i<q.fog);
+ if(typeof GFX!=='undefined')GFX.uCaustics.value=q.caustics;
+ if(typeof leaves!=='undefined'){leaves.count=q.fog*5;
+  trafficBody.count=trafficCab.count=q.fog>=26?22:q.fog>=14?14:8;
+  trafficWheel.count=trafficBody.count*4;}
  for(const n of neonLights)if(n.light)n.light.visible=selQuality!=='low';
  if(q.bloom)ensurePost();
  if(composer){composer.setPixelRatio(Math.min(devicePixelRatio||1,q.pr));
@@ -1226,7 +1231,7 @@ function applyEnvironment(mode){
  lampLights.forEach(L=>L.intensity=lampIntensity);
  lampPoolMat.opacity=day?.02:.055;
  lampHeadMat.color.set(day?0xd8c9a8:0xffc06a);
- for(const m of buildingMats)m.emissiveIntensity=day?.15:.58;
+ for(const m of buildingMats)m.emissiveIntensity=day?.12:.34;
  rainFactor=day?.35:1;rainMat.opacity=day?.2:.34;updateRainDraw();
  renderer.toneMappingExposure=day?1.02:1.06;
  if(rainGain)rainGain.gain.value=day?.012:.03;}
@@ -1294,6 +1299,9 @@ function spawnZombie(type){
  const h=humanoid({skin:new THREE.Color(t.skin).multiplyScalar(tint).getHex(),
   shirt:t.shirt,jacket:t.jacket,pants:t.pants,scale:t.scale*tint,bulk:t.bulk,zombie:true});
  h.g.position.set(zx,0,zz);scene.add(h.g);
+ addContactBlob(h.g,0,0,1.3*t.scale,1.3*t.scale,.55);
+ h.g.traverse(o=>{if(o.isMesh&&o.material&&o.material.isMeshStandardMaterial)
+  enhanceMaterial(o.material,{rim:.15,rimColor:0xc8d8a8,sss:o.material.map===skinTex?.13:0,sssColor:0x9ab86a});});
  if(type==='spitter'){const sac=new THREE.Mesh(new THREE.SphereGeometry(.34,14,12),
    std({color:0x6d8a4e,roughness:.35,emissive:0x39511f,emissiveIntensity:.5}));
   sac.position.set(0,.28,.3);sac.scale.set(1,1.15,.8);h.torso.add(sac);}
@@ -2322,6 +2330,21 @@ function frame(now){
  updateHUD(t);
  renderFrame();}
 function renderFrame(){
+ if(typeof GFX!=='undefined'){const gt=performance.now()/1000;GFX.uTime.value=gt;
+  for(const sp of fogSprites)if(sp.visible)
+   sp.position.x=sp.userData.bx+Math.sin(gt*sp.userData.sp+sp.userData.ph)*7;
+  if(typeof leaves!=='undefined'&&leaves.visible){
+   const ld=new THREE.Object3D();
+   leafState.forEach((L,i)=>{
+    L.x+=Math.sin(gt*.7+L.ph)*.016+.05*L.sp;L.z+=Math.cos(gt*.5+L.ph)*.014;
+    if(L.x>WORLD)L.x=-WORLD;if(L.z>WORLD)L.z=-WORLD;if(L.z<-WORLD)L.z=WORLD;
+    ld.position.set(L.x,.35+Math.abs(Math.sin(gt*L.sp+L.ph))*2.4,L.z);
+    ld.rotation.set(gt*2.1+L.ph,gt*1.7+L.ph,gt*1.3);
+    ld.updateMatrix();leaves.setMatrixAt(i,ld.matrix);});
+   leaves.instanceMatrix.needsUpdate=true;
+   for(const sp of dustSprites)
+    sp.position.x=sp.userData.bx+Math.sin(gt*.22+sp.userData.ph)*16;
+   updateTraffic(gt,1/60);}}
  if(composer&&postState==='ready'&&QUALITY[selQuality].bloom)
   composer.render();
  else renderer.render(scene,camera);}
@@ -2359,6 +2382,8 @@ function attachZombieModel(z){
  const clone=SkeletonUtils.clone(ASSET.zombie.scene);
  clone.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;
   o.material=o.material.clone();
+  if(o.material.isMeshStandardMaterial){o.material.roughnessMap=concreteRoughTex;
+   enhanceMaterial(o.material,{rim:.16,rimColor:0xc8d8a8,sss:.1,sssColor:0x9ab86a});}
   if(z.type==='runner')o.material.color?.multiplyScalar(.85);
   if(z.type==='spitter')o.material.color?.offsetHSL(.06,0,0);
   if(z.type==='brute'||z.type==='boss')o.material.color?.multiplyScalar(.7);}});
@@ -2382,7 +2407,9 @@ loadGLB('assets/models/zombie.glb',g=>{ASSET.zombie=g;
  for(const z of G.zombies)if(!z.dead)attachZombieModel(z);});
 loadGLB('assets/models/character.glb',g=>{
  ASSET.character=g;const clone=SkeletonUtils.clone(g.scene);
- clone.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;}});
+ clone.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;
+  if(o.material&&o.material.isMeshStandardMaterial){o.material=o.material.clone();
+   enhanceMaterial(o.material,{rim:.15,sss:.1});}}});
  clone.traverse(o=>{if(o.isMesh&&!o.isSkinnedMesh)o.visible=false;});clone.scale.setScalar(1);clone.position.y=0;clone.rotation.y=Math.PI;clone.visible=true;
  P.g.traverse(o=>{if(o.isMesh)o.visible=false;});
  for(const k in weaponModels)weaponModels[k].traverse(o=>{if(o.isMesh)o.visible=true;});
@@ -2400,19 +2427,25 @@ for(const [kind,file,len] of [['pistol','pistol',.34],['shotgun','shotgun',.95],
   const wrap=new THREE.Group();m.position.sub(ctr);wrap.add(m);
   if(size.x>=size.z)wrap.rotation.y=Math.PI/2;
   wrap.scale.setScalar(len/longest);
-  wrap.traverse(o=>{if(o.isMesh)o.castShadow=true;});
+  wrap.traverse(o=>{if(o.isMesh){o.castShadow=true;
+   if(o.material&&o.material.isMeshStandardMaterial){o.material=o.material.clone();
+    o.material.roughnessMap=metalRoughTex;o.material.metalness=Math.max(o.material.metalness,.55);
+    enhanceMaterial(o.material,{rim:.26});}}});
   const slot=weaponModels[kind];
   [...slot.children].forEach(c=>{if(c!==slot.userData.tip)slot.remove(c);});
   wrap.position.z=len/2-.08;slot.add(wrap);});
 /* real city props: buildings + cars (Quaternius/Kenney via Poly Pizza, CC0) */
 function placeProp(file,x,z,ry,targetH,collider=true){
  loadGLB('assets/models/'+file+'.glb',g=>{
-  const m=g.scene;m.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+  const m=g.scene;m.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;
+   if(o.material&&o.material.isMeshStandardMaterial){o.material=o.material.clone();
+    o.material.roughnessMap=rustRoughTex;o.material.aoMap=grimeTex;o.material.aoMapIntensity=.5;
+    enhanceMaterial(o.material,{rim:.13,rimColor:0xd9c9a8});}}});
   normalizeModel(m,targetH);m.position.x=x;m.position.z=z;m.rotation.y=ry;
   scene.add(m);
-  if(collider){const b=new THREE.Box3().setFromObject(m),
-   sz=b.getSize(new THREE.Vector3());
-   colliders.push({x,z,hw:sz.x/2,hd:sz.z/2,h:targetH});}});}
+  {const b=new THREE.Box3().setFromObject(m),sz=b.getSize(new THREE.Vector3());
+   addContactBlob(scene,x,z,sz.x+1.5,sz.z+1.5,targetH>8?.4:.58);
+   if(collider)colliders.push({x,z,hw:sz.x/2,hd:sz.z/2,h:targetH});}});}
 placeProp('building-big',-58,-58,.4,26);placeProp('building-large',58,-62,-.3,22);
 placeProp('building-big',62,56,2.8,30);placeProp('building-large',-62,60,3.4,20);
 placeProp('building-large',0,-84,0,24);placeProp('building-big',-84,0,1.57,24);
@@ -2420,6 +2453,305 @@ for(const [f,x,z,r] of [['pickup',-19,-12,.5],['suv',19,14,-.4],
  ['pickup',12,-44,1.62],['suv',-14,44,1.5],['pickup',44,20,.1],
  ['suv',-44,-20,3.0],['pickup',-38,38,.8],['suv',38,-38,-2.2]])
  placeProp(f,x,z,r,1.9);
+
+
+/* ================= 12 graphics techniques (quality-tiered) =================
+   1 procedural noise · 2 normal mapping · 3 roughness maps · 4 AO + contact
+   shadows · 5 soft directional shadows · 6 approx subsurface scattering ·
+   7 planar reflection · 8 water caustics · 9 fresnel rim light ·
+   10 volumetric fog · 11 emissive bloom · 12 ACES filmic tone mapping     */
+const GFX={uTime:{value:0},uCaustics:{value:.5},
+ uLightDir:{value:new THREE.Vector3(-.45,.75,-.36).normalize()}};
+/* --- 1. tileable procedural value-noise (fbm) --- */
+function noiseField(size,cells,seed){
+ const g=[];let s=seed;
+ const rnd=()=>{s=(s*16807)%2147483647;return s/2147483647};
+ for(let i=0;i<cells*cells;i++)g.push(rnd());
+ const at=(x,y)=>g[((y%cells)+cells)%cells*cells+(((x%cells)+cells)%cells)];
+ const smooth=t=>t*t*(3-2*t),out=new Float32Array(size*size);
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+  let v=0,amp=.55,fr=cells;
+  for(let o=0;o<4;o++){
+   const fx=x/size*fr,fy=y/size*fr,ix=Math.floor(fx),iy=Math.floor(fy);
+   const tx=smooth(fx-ix),ty=smooth(fy-iy);
+   const a=at(ix,iy),b=at(ix+1,iy),c=at(ix,iy+1),d=at(ix+1,iy+1);
+   v+=amp*((a+(b-a)*tx)*(1-ty)+(c+(d-c)*tx)*ty);amp*=.5;fr*=2;}
+  out[y*size+x]=v;}
+ return out;}
+function fieldTex(field,size,fn,repeat=1){
+ const cv=document.createElement('canvas');cv.width=cv.height=size;
+ const x=cv.getContext('2d'),img=x.createImageData(size,size);
+ for(let i=0;i<size*size;i++){const[r,g,b]=fn(field[i],i%size,(i/size)|0);
+  img.data[i*4]=r;img.data[i*4+1]=g;img.data[i*4+2]=b;img.data[i*4+3]=255;}
+ x.putImageData(img,0,0);
+ const t=new THREE.CanvasTexture(cv);
+ t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(repeat,repeat);
+ t.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+ return t;}
+const dirtField=noiseField(256,6,12345),crackField=noiseField(256,9,777),
+      rustField=noiseField(256,5,31337);
+/* grime/AO variation: dark dirt pools + pale dust (multiplies via aoMap) */
+const grimeTex=fieldTex(dirtField,256,v=>{
+ const g=140+Math.min(115,Math.max(0,(v-.25)*260));return[g,g,g];},18);
+/* --- 2. normal map derived from ridged-noise height (cracked concrete) --- */
+const crackNormal=(()=>{const S=256,h=new Float32Array(S*S);
+ for(let i=0;i<S*S;i++)h[i]=1-Math.abs(crackField[i]*2-1);   // ridges = cracks
+ const cv=document.createElement('canvas');cv.width=cv.height=S;
+ const x=cv.getContext('2d'),img=x.createImageData(S,S),str=2.6;
+ const H=(px,py)=>h[((py+S)%S)*S+((px+S)%S)];
+ for(let y=0;y<S;y++)for(let px=0;px<S;px++){
+  const dx=(H(px-1,y)-H(px+1,y))*str,dy=(H(px,y-1)-H(px,y+1))*str;
+  const inv=1/Math.hypot(dx,dy,1),i=(y*S+px)*4;
+  img.data[i]=(dx*inv*.5+.5)*255;img.data[i+1]=(dy*inv*.5+.5)*255;
+  img.data[i+2]=(inv*.5+.5)*255;img.data[i+3]=255;}
+ x.putImageData(img,0,0);
+ const t=new THREE.CanvasTexture(cv);
+ t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(3,3);return t;})();
+/* --- 3. roughness maps: chrome-smooth vs rust-rough --- */
+const rustRoughTex=fieldTex(rustField,256,v=>{
+ const g=v<.42?70+v*160:190+(v-.42)*110;return[g,g,g];},2);  // dark=slick paint/chrome
+const metalRoughTex=fieldTex(noiseField(128,8,999),128,v=>{
+ const g=55+v*150;return[g,g,g];},1);                        // brushed/worn gun metal
+const concreteRoughTex=fieldTex(dirtField,256,v=>{
+ const g=185+v*70;return[g,g,g];},6);
+/* --- shader enhancer: 6 SSS approx · 8 caustics · 9 fresnel rim --- */
+function enhanceMaterial(mat,{rim=0,rimColor=0x9fc4d8,sss=0,sssColor=0xd98a5e,
+    caustics=false}={}){
+ if(!mat||!mat.isMeshStandardMaterial||mat.userData.gfx)return mat;
+ mat.userData.gfx=true;
+ const prev=mat.onBeforeCompile;
+ mat.onBeforeCompile=(shader,r)=>{
+  if(prev)prev(shader,r);
+  shader.uniforms.uTime=GFX.uTime;shader.uniforms.uCaustics=GFX.uCaustics;
+  shader.uniforms.uLightDir=GFX.uLightDir;
+  shader.uniforms.uRim={value:rim};
+  shader.uniforms.uRimColor={value:new THREE.Color(rimColor)};
+  shader.uniforms.uSss={value:sss};
+  shader.uniforms.uSssColor={value:new THREE.Color(sssColor)};
+  shader.vertexShader='varying vec3 vWPos;varying vec3 vWNormal;\n'+shader.vertexShader
+   .replace('#include <worldpos_vertex>',
+    `#include <worldpos_vertex>
+     vWPos=(modelMatrix*vec4(transformed,1.)).xyz;
+     vWNormal=normalize(mat3(modelMatrix)*objectNormal);`);
+  shader.fragmentShader=
+   `varying vec3 vWPos;varying vec3 vWNormal;
+    uniform float uTime,uCaustics,uRim,uSss;
+    uniform vec3 uLightDir,uRimColor,uSssColor;
+    float causticPat(vec2 p,float t){
+     vec2 q=p;float c=0.;
+     for(int i=0;i<3;i++){q+=vec2(sin(q.y*1.7+t*.9),cos(q.x*1.7-t*.8))*.55;
+      c+=abs(sin(q.x+q.y));}
+     return pow(clamp(1.-c/3.,0.,1.),3.);}\n`
+   +shader.fragmentShader.replace('#include <emissivemap_fragment>',
+    `#include <emissivemap_fragment>
+     {vec3 V=normalize(cameraPosition-vWPos);
+      vec3 N=normalize(vWNormal);
+      float ndv=max(dot(N,V),0.);
+      /* 9. fresnel rim light */
+      totalEmissiveRadiance+=uRimColor*pow(1.-ndv,3.)*uRim;
+      /* 6. subsurface scattering (wrap/backlight approx, near-free) */
+      float back=pow(max(dot(V,-uLightDir),0.),3.)*pow(1.-abs(dot(N,V)),1.5);
+      totalEmissiveRadiance+=uSssColor*back*uSss;
+      ${caustics?`/* 8. animated water caustics */
+      totalEmissiveRadiance+=vec3(.30,.48,.55)
+       *causticPat(vWPos.xz*1.35,uTime)*uCaustics;
+      float foamR=length(vWPos.xy);
+      float foam=smoothstep(.78,.97,foamR)
+       *(.5+.5*sin(uTime*2.2+atan(vWPos.y,vWPos.x)*7.));
+      totalEmissiveRadiance+=vec3(.55,.62,.66)*foam*uCaustics*.8;`:''}}`);};
+ mat.customProgramCacheKey=()=>'gfx12'+(caustics?'c':'')+(rim?'r':'')+(sss?'s':'');
+ mat.needsUpdate=true;return mat;}
+/* --- 4. AO + contact-shadow blobs (nothing floats) --- */
+const blobTex=makeTex(128,128,(x)=>{
+ const g=x.createRadialGradient(64,64,4,64,64,64);
+ g.addColorStop(0,'rgba(0,0,0,.88)');g.addColorStop(.55,'rgba(0,0,0,.5)');
+ g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(0,0,128,128);},
+ {srgb:false,repeat:false});
+const blobMat=new THREE.MeshBasicMaterial({map:blobTex,transparent:true,
+ opacity:.62,depthWrite:false});
+const blobGeo=new THREE.PlaneGeometry(1,1);
+function addContactBlob(parent,x,z,w,d,opacity){
+ const m=new THREE.Mesh(blobGeo,opacity?blobMat.clone():blobMat);
+ if(opacity)m.material.opacity=opacity;
+ m.rotation.x=-Math.PI/2;m.position.set(x,.058,z);m.scale.set(w,d,1);
+ m.renderOrder=2;parent.add(m);return m;}
+/* ground/roads/sidewalks/buildings: procedural grime AO + normal + roughness */
+ground.material.aoMap=grimeTex;ground.material.aoMapIntensity=.85;
+enhanceMaterial(ground.material,{rim:.02,rimColor:0x5e7688});
+for(const m of sidewalkMats){m.normalMap=crackNormal;m.normalScale.set(.7,.7);
+ m.roughnessMap=concreteRoughTex;m.aoMap=grimeTex;m.aoMapIntensity=.7;
+ enhanceMaterial(m,{rim:.03});m.needsUpdate=true;}
+for(const m of buildingMats){m.normalMap=crackNormal;m.normalScale.set(.45,.45);
+ m.roughnessMap=concreteRoughTex;m.aoMap=grimeTex;m.aoMapIntensity=.55;
+ enhanceMaterial(m,{rim:.05});m.needsUpdate=true;}
+perimMat.normalMap=crackNormal;perimMat.roughnessMap=concreteRoughTex;
+perimMat.aoMap=grimeTex;perimMat.needsUpdate=true;
+/* puddles: 7 planar-style env reflection + 8 caustics */
+puddleMat.roughness=.07;puddleMat.metalness=0;puddleMat.envMapIntensity=1.15;
+puddleMat.color.set(0x141c24);
+enhanceMaterial(puddleMat,{rim:.22,rimColor:0xb9d2e2,caustics:true});
+/* cars/weapons/props already in scene: rust-vs-chrome roughness + rim */
+scene.traverse(o=>{
+ if(!o.isMesh)return;const m=o.material;
+ if(!m||!m.isMeshStandardMaterial)return;
+ if(m.map===rustTex){m.roughnessMap=rustRoughTex;m.metalness=.62;
+  m.envMapIntensity=1;enhanceMaterial(m,{rim:.16,rimColor:0xd9c9a8});}
+ else if(m.metalness>=.75){m.roughnessMap=metalRoughTex;      // chrome hubs etc.
+  enhanceMaterial(m,{rim:.2});}
+ else if(m===glassMat){m.roughness=.08;m.envMapIntensity=1.3;
+  enhanceMaterial(m,{rim:.3});}});
+for(const k in weaponModels)weaponModels[k].traverse(o=>{
+ if(o.isMesh&&o.material&&o.material.isMeshStandardMaterial){
+  o.material.roughnessMap=metalRoughTex;
+  enhanceMaterial(o.material,{rim:.24});}});
+enhanceMaterial(gunMetal,{rim:.24});gunMetal.roughnessMap=metalRoughTex;
+/* player (procedural fallback + GLB): rim + skin SSS + contact blob */
+P.g.traverse(o=>{if(o.isMesh&&o.material&&o.material.isMeshStandardMaterial)
+ enhanceMaterial(o.material,{rim:.14,sss:o.material.map===skinTex?.16:0});});
+addContactBlob(P.g,0,0,1.25,1.25,.55);
+/* contact blobs under every static collider (cars, crates, buildings…) */
+for(const c of colliders)
+ addContactBlob(scene,c.x,c.z,(c.hw*2+1.6),(c.hd*2+1.6),c.h>8?.4:.55);
+/* --- 5. soft directional shadows: wider radius + normal bias --- */
+moon.shadow.radius=6;moon.shadow.blurSamples=16;moon.shadow.normalBias=.045;
+/* --- 10. volumetric fog: drifting low mist sheets + exp2 fog --- */
+const fogMat=new THREE.SpriteMaterial({map:dotTex,color:0x93a7b8,transparent:true,
+ opacity:.05,depthWrite:false});
+const fogSprites=[];
+for(let i=0;i<26;i++){
+ const sp=new THREE.Sprite(fogMat);
+ sp.position.set(rand(-WORLD,WORLD),rand(1.2,5.5),rand(-WORLD,WORLD));
+ sp.scale.set(rand(26,58),rand(7,14),1);
+ sp.userData={bx:sp.position.x,ph:rand(0,9),sp:rand(.14,.4)};
+ scene.add(sp);fogSprites.push(sp);}
+/* lamp glow already volumetric; deepen night fog slightly for depth */
+if(selMode!=='daybreak')scene.fog.density=.0085;
+
+
+/* ===== extra techniques: wind, procedural towers, interior mapping,
+   glass, instanced traffic, atmospheric scattering, puddle foam ===== */
+/* PBR stone/iron from procedural noise */
+const stoneTex=fieldTex(noiseField(256,7,4242),256,v=>{
+ const g=52+v*70;return[g,g+3,g+7];},3);stoneTex.colorSpace=THREE.SRGBColorSpace;
+const ironRoughTex=fieldTex(noiseField(128,6,5150),128,v=>{
+ const g=90+v*150;return[g,g,g];},2);
+scene.traverse(o=>{if(!o.isMesh)return;const m=o.material;
+ if(m===poleMat||m===dumpMat){m.roughnessMap=ironRoughTex;
+  m.normalMap=crackNormal;m.normalScale=new THREE.Vector2(.3,.3);
+  enhanceMaterial(m,{rim:.14});m.needsUpdate=true;}
+ if(m===glassMat){m.roughness=.05;m.metalness=.1;m.envMapIntensity=1.6;}});
+/* interior mapping: parallax rooms behind lit windows (shader, near-free) */
+function enhanceInterior(mat){
+ const prev=mat.onBeforeCompile;
+ mat.onBeforeCompile=(shader,r)=>{
+  if(prev)prev(shader,r);
+  shader.uniforms.uTime=GFX.uTime;
+  shader.fragmentShader=shader.fragmentShader.replace(
+   '#include <emissivemap_fragment>',
+   `#include <emissivemap_fragment>
+   {vec2 gUv=vMapUv*vec2(7.,18.);vec2 cell=floor(gUv);vec2 loc=fract(gUv);
+    float hash=fract(sin(dot(cell,vec2(127.1,311.7)))*43758.5453);
+    vec2 win=step(vec2(.18,.22),loc)*step(loc,vec2(.82,.78));
+    float inWin=win.x*win.y;
+    if(hash>.62&&inWin>0.){
+     vec3 V=normalize(cameraPosition-vWPos);
+     vec2 par=loc+V.xz*.16;                       // parallax into the room
+     float room=smoothstep(.0,.25,par.y)*.55+.45; // back-wall gradient
+     float floor_=step(par.y,.3)*.35;             // floor band
+     float furn=step(.35,par.x)*step(par.x,.68)*step(par.y,.18)*step(.52,par.y);
+     float lamp=exp(-pow(length(par-vec2(.72,.66))*4.5,2.));
+     vec3 warm=mix(vec3(.45,.30,.16),vec3(1.,.72,.38),lamp);
+     float flick=.92+.08*sin(uTime*7.+hash*40.);
+     totalEmissiveRadiance+=warm*(room+floor_-furn*.5+lamp)*.26*flick;}}`);};
+ mat.customProgramCacheKey=()=>'gfx12interior';
+ mat.needsUpdate=true;}
+for(const m of buildingMats){enhanceInterior(m);m.emissiveIntensity=.34;}
+/* procedural towers ring: varied heights, setbacks, water towers, billboards */
+const towerMats=facades.map(f=>{const m=std({map:f.map,emissive:0xffffff,
+ emissiveMap:f.emissive,emissiveIntensity:.38,roughness:.85,metalness:.05});
+ m.normalMap=crackNormal;m.roughnessMap=concreteRoughTex;m.aoMap=grimeTex;
+ enhanceMaterial(m,{rim:.06});enhanceInterior(m);return m;});
+for(let i=0;i<14;i++){
+ const a=i/14*Math.PI*2+rand(-.08,.08),r=rand(112,138);
+ const x=Math.cos(a)*r,z=Math.sin(a)*r,w=rand(16,26),d=rand(16,26),h=rand(30,72);
+ const m=pick(towerMats);
+ const t=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),[m,m,roofMat,roofMat,m,m]);
+ t.position.set(x,h/2,z);t.rotation.y=rand(0,3);scene.add(t);
+ if(Math.random()<.7){const s=new THREE.Mesh(
+   new THREE.BoxGeometry(w*.62,h*.34,d*.62),[m,m,roofMat,roofMat,m,m]);
+  s.position.set(x,h+h*.17,z);s.rotation.y=t.rotation.y;scene.add(s);}
+ if(Math.random()<.5){const wt=new THREE.Mesh(
+   new THREE.CylinderGeometry(2.2,2.4,4.4,10),
+   std({map:stoneTex,roughness:.8,roughnessMap:ironRoughTex}));
+  wt.position.set(x+rand(-4,4),h+3.4,z+rand(-4,4));scene.add(wt);
+  const cone=new THREE.Mesh(new THREE.ConeGeometry(2.7,1.8,10),roofMat);
+  cone.position.copy(wt.position);cone.position.y+=3.1;scene.add(cone);}
+ addContactBlob(scene,x,z,w+14,d+14,.42);   /* AO pool between towers */}
+/* wind erosion: swirling leaves/paper + drifting dust (instanced) */
+const LEAF_N=140;
+const leaves=new THREE.InstancedMesh(new THREE.PlaneGeometry(.22,.3),
+ new THREE.MeshStandardMaterial({color:0x8a7a52,roughness:.95,
+  side:THREE.DoubleSide}),LEAF_N);
+leaves.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+leaves.frustumCulled=false;scene.add(leaves);
+const leafState=[];
+for(let i=0;i<LEAF_N;i++)leafState.push({x:rand(-WORLD,WORLD),y:rand(.2,6),
+ z:rand(-WORLD,WORLD),ph:rand(0,9),sp:rand(.7,1.6)});
+const dustMat=new THREE.SpriteMaterial({map:dotTex,color:0xa89878,
+ transparent:true,opacity:.07,depthWrite:false});
+const dustSprites=[];
+for(let i=0;i<18;i++){const sp=new THREE.Sprite(dustMat);
+ sp.position.set(rand(-WORLD,WORLD),rand(.6,3.4),rand(-WORLD,WORLD));
+ sp.scale.set(rand(9,20),rand(2.5,5),1);
+ sp.userData={bx:sp.position.x,ph:rand(0,9)};
+ scene.add(sp);dustSprites.push(sp);}
+/* instanced traffic: abandoned rows + slow ghost cars on the avenues */
+const TRAFFIC_N=22;
+const trafficBody=new THREE.InstancedMesh(new THREE.BoxGeometry(4.35,.78,1.88),
+ std({map:rustTex,roughness:.45,metalness:.6,roughnessMap:rustRoughTex,
+  envMapIntensity:.9}),TRAFFIC_N);
+const trafficCab=new THREE.InstancedMesh(new THREE.BoxGeometry(2.25,.72,1.72),
+ glassMat,TRAFFIC_N);
+const trafficWheel=new THREE.InstancedMesh(
+ new THREE.CylinderGeometry(.43,.43,.3,12),tyreMat,TRAFFIC_N*4);
+for(const im of[trafficBody,trafficCab,trafficWheel]){
+ im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+ im.castShadow=true;im.frustumCulled=false;scene.add(im);}
+enhanceMaterial(trafficBody.material,{rim:.16,rimColor:0xd9c9a8});
+const trafficState=[];
+for(let i=0;i<TRAFFIC_N;i++){
+ const moving=i<6,at=pick(ROAD_AT),horiz=Math.random()<.5;
+ trafficState.push({moving,at,horiz,lane:pick([-3.4,3.4]),
+  s:rand(-WORLD,WORLD),speed:rand(4,8)*(Math.random()<.5?1:-1),
+  ry:(horiz?Math.PI/2:0)+rand(-.15,.15)});}
+const _td=new THREE.Object3D();
+function updateTraffic(t,dt){
+ trafficState.forEach((c,i)=>{
+  if(c.moving){c.s+=c.speed*dt;if(c.s>WORLD+8)c.s=-WORLD-8;
+   if(c.s<-WORLD-8)c.s=WORLD+8;}
+  const x=c.horiz?c.s:c.at+c.lane,z=c.horiz?c.at+c.lane:c.s;
+  const ry=c.moving?(c.horiz?(c.speed>0?Math.PI/2:-Math.PI/2)
+    :(c.speed>0?0:Math.PI)):c.ry;
+  _td.rotation.set(0,ry,0);_td.position.set(x,.66,z);_td.updateMatrix();
+  trafficBody.setMatrixAt(i,_td.matrix);
+  _td.position.set(x-Math.sin(ry)*-.18,1.38,z-Math.cos(ry)*-.18);
+  _td.updateMatrix();trafficCab.setMatrixAt(i,_td.matrix);
+  [[-1.5,.95],[1.5,.95],[-1.5,-.95],[1.5,-.95]].forEach(([wx,wz],k)=>{
+   const cs=Math.cos(ry),sn=Math.sin(ry);
+   _td.rotation.set(Math.PI/2,0,ry);
+   _td.position.set(x+wx*cs+wz*sn,.43,z-wx*sn+wz*cs);
+   _td.updateMatrix();trafficWheel.setMatrixAt(i*4+k,_td.matrix);});});
+ trafficBody.instanceMatrix.needsUpdate=true;
+ trafficCab.instanceMatrix.needsUpdate=true;
+ trafficWheel.instanceMatrix.needsUpdate=true;}
+updateTraffic(0,0);
+/* atmospheric scattering: moon glow halo + stronger horizon scatter */
+const moonGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex,
+ color:0xaebfd4,transparent:true,opacity:.34,depthWrite:false,
+ blending:THREE.AdditiveBlending}));
+moonGlow.position.copy(moonDisc.position);moonGlow.scale.setScalar(150);
+scene.add(moonGlow);
+skyUni.glow.value.set(0x8a5c26);
 
 /* ================= init ================= */
 buildModeList();buildQuality();setSfx(sfxOn);
@@ -2431,10 +2763,10 @@ for(const id of['sensRange','sensRange2']){const r=$(id);
 syncSens();
 applyEnvironment(selMode);applyQuality();showWeaponModel();
 /* screenshot/QA hook: ?shot=1 auto-starts a run for visual checks */
-if(new URLSearchParams(location.search).has('shot')){selQuality='low';applyQuality();if(innerWidth<600)document.body.classList.add('coarse');startGame('campaign');G.yaw=0.6;
+if(new URLSearchParams(location.search).has('shot')){const qp=new URLSearchParams(location.search).get('q');selQuality=QUALITY[qp]?qp:(innerWidth<600?'medium':'high');applyQuality();if(innerWidth<600)document.body.classList.add('coarse');startGame('campaign');G.yaw=0.6;
  /* stage three zombies in view + snap camera for a truthful QA frame */
- for(const[dx,dz]of[[-3,-9],[1.5,-12],[5,-8]]){spawnZombie('walker');
-  const z=G.zombies[G.zombies.length-1];z.pos.set(G.pos.x+dx,0,G.pos.z+dz);z.h.g.position.copy(z.pos);}
+ for(const[dx,dz]of[[-2.4,-6.5],[.8,-8],[3.6,-6]]){spawnZombie('walker');
+  const z=G.zombies[G.zombies.length-1];z.speed=0;z.pos.set(G.pos.x+dx,0,G.pos.z+dz);z.h.g.position.copy(z.pos);}
  window.__shotSnap=true;setInterval(()=>{const b=new THREE.Box3().setFromObject(P.g);
  const z=G.zombies[0]?new THREE.Box3().setFromObject(G.zombies[0].h.g):null;
  window.__dbg='DBG player '+JSON.stringify({min:b.min.toArray().map(v=>+v.toFixed(2)),max:b.max.toArray().map(v=>+v.toFixed(2)),pos:G.pos.toArray(),cam:camera.position.toArray().map(v=>+v.toFixed(2)),glb:!!P.glb})+' zombie '+(z?JSON.stringify({min:z.min.toArray().map(v=>+v.toFixed(2)),max:z.max.toArray().map(v=>+v.toFixed(2))}):'none');},1000);camera.position.set(G.pos.x+Math.sin(G.yaw)*4.1,2.05,G.pos.z+Math.cos(G.yaw)*4.1);}
