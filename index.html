@@ -209,6 +209,57 @@ kbd{font-family:var(--mono);font-size:10.5px;color:var(--text);border:1px solid 
  body.coarse #bagLine{display:none}
  #topbar{transform:scale(.86);transform-origin:top right}
 }
+/* ---------- portrait phones first (390x844): fully playable upright ---------- */
+@media(orientation:portrait) and (max-width:600px){
+ #sysBtns{top:calc(10px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));gap:6px}
+ .sysBtn{font-size:10px;padding:7px 9px}
+ #minimap,body.coarse #minimap{width:72px;height:72px;top:calc(10px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right))}
+ #topbar{top:calc(92px + env(safe-area-inset-top));left:10px;right:10px;transform:none}
+ .stat{flex:1;min-width:0;padding:5px 2px 6px}
+ .stat label{font-size:8.5px;letter-spacing:.14em}
+ .stat b{font-size:15px}
+ #comboBar{width:34px}
+ #bossWrap{top:calc(150px + env(safe-area-inset-top));width:88vw}
+ #feed{display:none}
+ #banner{top:30%}
+ #banner h2{font-size:34px}
+ #prompt{bottom:36%;max-width:92vw;white-space:normal;text-align:center}
+ /* vitals bottom-left, clear of the stick */
+ #bottomLeft,body.coarse #bottomLeft{left:calc(14px + env(safe-area-inset-left));
+  bottom:calc(14px + env(safe-area-inset-bottom));width:148px;text-shadow:0 1px 4px #000,0 0 8px rgba(0,0,0,.8)}
+ .vitalRow{font-size:9.5px;margin-top:5px}.vitalRow b{font-size:14px}
+ .bar{height:7px}
+ #status{margin-top:7px;font-size:9.5px;padding:3px 8px}
+ /* weapon block above the fire cluster */
+ #bottomRight,body.coarse #bottomRight{right:calc(12px + env(safe-area-inset-right));
+  bottom:calc(282px + env(safe-area-inset-bottom))}
+ #weaponName{font-size:16px}
+ #ammo{font-size:28px}
+ #slots{gap:4px;margin-top:5px}
+ .slot,body.coarse .slot{width:42px;font-size:8px;padding:5px 0}
+ #bagLine{display:none}
+ /* thumb controls: stick left, fire right, secondaries in an arc */
+ #joy{left:calc(16px + env(safe-area-inset-left));bottom:calc(104px + env(safe-area-inset-bottom));
+  width:118px;height:118px}
+ #joyKnob{width:50px;height:50px}
+ #btnFire{right:calc(18px + env(safe-area-inset-right));bottom:calc(104px + env(safe-area-inset-bottom));
+  width:88px;height:88px;font-size:12px}
+ #btnAim{right:calc(118px + env(safe-area-inset-right));bottom:calc(96px + env(safe-area-inset-bottom));width:60px;height:60px}
+ #btnJump{right:calc(114px + env(safe-area-inset-right));bottom:calc(170px + env(safe-area-inset-bottom));width:60px;height:60px}
+ #btnPick{right:calc(28px + env(safe-area-inset-right));bottom:calc(206px + env(safe-area-inset-bottom));width:56px;height:56px}
+ #btnHeal{right:calc(96px + env(safe-area-inset-right));bottom:calc(238px + env(safe-area-inset-bottom));width:52px;height:52px}
+ /* menu screens fit upright without sideways scroll */
+ .panel{padding:26px 20px 34px;justify-content:flex-start}
+ h1.title{font-size:56px}
+ .lead{font-size:13.5px;margin:10px 0 14px}
+ .modeRow{padding:10px 8px}
+ .modeRow .mDesc{font-size:11.5px}
+ #controlsGrid{grid-template-columns:1fr 1fr;gap:5px 12px}
+ #controlsGrid div{font-size:11px}
+ .ctaRow{margin-top:20px}
+ .btnPrimary{width:100%;text-align:center;padding:17px 20px}
+ .dialog{padding:22px 20px}
+}
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important}
 }
@@ -416,7 +467,7 @@ function noiseHit(dur,vol=.2,freq=1400,type='lowpass',delay=0){if(!sfxOn||!audio
  buf=AC.createBuffer(1,n,AC.sampleRate),d=buf.getChannelData(0);
  for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,1.4);
  const src=AC.createBufferSource();src.buffer=buf;
- const f=AC.createBiquadFilter();f.type=type;f.frequency.value=freq;
+ const f=AC.createBiquadFilter();f.type=type;f.frequency.value=freq*rand(.93,1.07); // SFX variation, no machine-gun repeat (gamedev audio-design)
  const g=AC.createGain();g.gain.value=vol;
  src.connect(f);f.connect(g);g.connect(master);src.start(t0)}catch(e){}}
 const sfx={
@@ -1489,7 +1540,7 @@ function shoot(){
  if(G.reloading>0||G.fireCd>0)return;
  if(G.mag[G.weapon]<=0){sfx.dry();G.fireCd=.25;startReload();return;}
  if(G.mode!=='gungame')G.mag[G.weapon]--;
- G.fireCd=w.rate;G.stats.shots++;
+ if(G.fireCd<-w.rate)G.fireCd=0;G.fireCd+=w.rate;G.stats.shots++; // scheduled clock: rate survives low FPS (gamedev fps-shooter)
  const origin=camera.position.clone();
  const baseDir=new THREE.Vector3();camera.getWorldDirection(baseDir);
  const gunPos=muzzleWorld();
@@ -1750,7 +1801,7 @@ function drawMinimap(t){
 function fmtTime(s){return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')}
 function updateHUD(t){
  $('hpNum').textContent=Math.ceil(G.hp);
- $('stNum').textContent=Math.ceil(G.st);
+ $('stNum').textContent=Math.ceil(clamp(G.st,0,100));
  const hf=$('hpFill');hf.style.width=clamp(G.hp,0,100)+'%';
  hf.className=G.hp<35?'low':'';
  $('stFill').style.width=clamp(G.st,0,100)+'%';
@@ -1873,6 +1924,8 @@ addEventListener('touchmove',e=>{
    let dx=(t.clientX-(r.left+r.width/2))/44,
        dy=(t.clientY-(r.top+r.height/2))/44;
    const m=Math.hypot(dx,dy);if(m>1){dx/=m;dy/=m;}
+   const mm=Math.min(m,1); // radial deadzone + rescale (gamedev input-systems)
+   if(mm<.12){dx=0;dy=0;}else{const s=(mm-.12)/.88/mm;dx*=s;dy*=s;}
    joyVec={x:dx,y:dy};
    knob.style.transform=
     `translate(calc(-50% + ${dx*34}px),calc(-50% + ${dy*34}px))`;}
@@ -2135,9 +2188,11 @@ function frame(now){
  /* --- menu orbit --- */
  if(!G.playing){
   menuAngle+=dt*(REDUCED?.02:.065);
-  camera.position.set(Math.sin(menuAngle)*36,13.5,Math.cos(menuAngle)*36);
+  const mPort=innerHeight>innerWidth,mRad=mPort?52:36;
+  camera.position.set(Math.sin(menuAngle)*mRad,mPort?19:13.5,Math.cos(menuAngle)*mRad);
   camera.lookAt(0,3.4,0);
-  if(camera.fov!==58){camera.fov=58;camera.updateProjectionMatrix();}
+  const mFov=mPort?72:58;
+  if(camera.fov!==mFov){camera.fov=mFov;camera.updateProjectionMatrix();}
   P.g.position.copy(G.pos);P.g.rotation.y=t*.35;
   G.walkPh+=dt*2.2;posePlayer(false,false,dt);
   P.shR.rotation.x=Math.sin(t*1.4)*.08;P.elR.rotation.x=-.25;
@@ -2304,8 +2359,11 @@ function frame(now){
   l.m.position.y=.55+Math.sin(t*3+l.ph)*.13;
   l.m.rotation.y+=dt*2.1;
   l.beam.material.opacity=.15+.1*Math.sin(t*4+l.ph);}
- /* camera */
- const camDist=G.aiming?2.5:(innerWidth<600?5.4:4.1),camH=G.crouched?1.55:2.05;
+ /* camera: portrait phones get a wider FOV and a longer, higher
+    over-shoulder so the player stays small and zombies stay readable */
+ const portrait=innerHeight>innerWidth;
+ const camDist=G.aiming?(portrait?3.1:2.5):(portrait?7.4:innerWidth<600?5.4:4.1),
+  camH=G.crouched?1.55:(portrait?2.7:2.05);
  const back=new THREE.Vector3(
   Math.sin(G.yaw)*Math.cos(G.pitch),
   -Math.sin(G.pitch)+.3,
@@ -2313,18 +2371,18 @@ function frame(now){
  const right=new THREE.Vector3(Math.cos(G.yaw),0,-Math.sin(G.yaw));
  const desired=G.pos.clone().add(new THREE.Vector3(0,camH,0))
   .addScaledVector(back,camDist)
-  .addScaledVector(right,G.aiming?.8:.62);
+  .addScaledVector(right,G.aiming?.8:(portrait?.3:.62));
  desired.y=Math.max(.75,desired.y);
  if(window.__shotSnap)camera.position.copy(desired);else camera.position.lerp(desired,1-Math.pow(G.aiming?.0000001:.0001,dt));
- if(G.shake>0){G.shake=Math.max(0,G.shake-dt*2.3);
-  camera.position.x+=rand(-1,1)*G.shake*.2;
-  camera.position.y+=rand(-1,1)*G.shake*.16;}
+ if(G.shake>0){G.shake=Math.max(0,G.shake-dt*1.7);const tr=G.shake*G.shake; // trauma^2 shake (gamedev game-feel)
+  camera.position.x+=rand(-1,1)*tr*.34;
+  camera.position.y+=rand(-1,1)*tr*.27;}
  const look=G.pos.clone().add(new THREE.Vector3(
-  -Math.sin(G.yaw)*9,1.62+G.pitch*9,-Math.cos(G.yaw)*9))
-  .addScaledVector(right,G.aiming?.8:.62);
+  -Math.sin(G.yaw)*9,(portrait?1.35:1.62)+G.pitch*9,-Math.cos(G.yaw)*9))
+  .addScaledVector(right,G.aiming?.8:(portrait?.3:.62));
  camera.lookAt(look);
- const targetFov=G.aiming?(G.weapon===3&&G.mode!=='gungame'||G.weapon===3?27:47)
-  :running?70:62;
+ const targetFov=G.aiming?(G.weapon===3?27:(portrait?52:47))
+  :running?(portrait?82:70):(portrait?76:62);
  camera.fov=lerp(camera.fov,targetFov,1-Math.pow(G.aiming?.0000001:.001,dt));
  camera.updateProjectionMatrix();
  updateHUD(t);
