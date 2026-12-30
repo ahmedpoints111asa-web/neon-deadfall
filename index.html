@@ -751,6 +751,29 @@ const brickTex=makeTex(256,256,(x,w,h)=>{
  speckle(x,w,h,2600,['#35414d','#d7dee4'],.4,2);
  blotches(x,w,h,12,'#eef1f3',.45,70);});
 brickTex.repeat.set(3,2);
+const brickBump=makeTex(256,256,(x,w,h)=>{
+ x.fillStyle='#3a3a3a';x.fillRect(0,0,w,h);
+ const bh=16,bw=52;
+ for(let r=0;r<h/bh;r++)for(let c=-1;c<w/bw+1;c++){
+  const off=(r%2)*bw/2;x.fillStyle=pick(['#9a9a9a','#8a8a8a','#a8a8a8','#7d7d7d']);
+  x.fillRect(c*bw+off+2,r*bh+2,bw-4,bh-4)}
+ speckle(x,w,h,3200,['#555','#c8c8c8'],.5,2);},{srgb:false});
+brickBump.repeat.set(3,2);
+/* snow-dusted boulder rock */
+const rockTex=makeTex(256,256,(x,w,h)=>{
+ x.fillStyle='#5d6875';x.fillRect(0,0,w,h);
+ blotches(x,w,h,22,'#46515c',.55,90);blotches(x,w,h,16,'#77828e',.5,80);
+ blotches(x,w,h,12,'#eef1f3',.5,70);
+ speckle(x,w,h,7000,['#35414d','#aebbc6','#d7dee4'],.45,2);
+ x.strokeStyle='rgba(16,18,21,.6)';x.lineWidth=1.6;
+ for(let i=0;i<7;i++){x.beginPath();let px=rand(0,w),py=rand(0,h);x.moveTo(px,py);
+  for(let s=0;s<6;s++){px+=rand(-40,40);py+=rand(-40,40);x.lineTo(px,py)}x.stroke()}});
+rockTex.repeat.set(2,2);
+const rockBump=makeTex(256,256,(x,w,h)=>{
+ x.fillStyle='#808080';x.fillRect(0,0,w,h);
+ blotches(x,w,h,26,'#a8a8a8',.6,80);blotches(x,w,h,22,'#4d4d4d',.6,80);
+ speckle(x,w,h,8000,['#b8b8b8','#3d3d3d','#909090'],.6,2.2);},{srgb:false});
+rockBump.repeat.set(2,2);
 /* rusted painted metal (greyscale-ish so material colour tints it) */
 const rustTex=makeTex(256,256,(x,w,h)=>{
  x.fillStyle='#b9bcc0';x.fillRect(0,0,w,h);
